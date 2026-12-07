@@ -1,0 +1,269 @@
+---
+title: "Mini Data-Analysis: Deliverable 2"
+format: gfm
+author: "Kaizer Briggs"
+---
+
+Total points available: 61
+
+# Task 0: Setup
+
+## 0.1: Load Packages
+
+```{r}
+#| warning: false
+#| message: false
+library(tidyverse)
+library(diversedata)
+library(moderndive)
+
+# Load the same Boulder housing data selected in Deliverable 1.
+boulder <- read_csv(here::here("dat", "boulder-2020-residential_sales.csv"))
+```
+
+# Task 1: Your Research Questions
+
+## 1.1: Write Research Questions (1 point)
+
+**Q1 (Primary):** Is there a relationship between the number of bedrooms and the sale price of residential properties in the Boulder housing dataset?
+
+**Q2 (Secondary):** Does the relationship between the number of bedrooms and sale price differ between residential properties and residential condominiums?
+
+# Task 2: Summarizing Your Data
+
+## 2.1: Summarize Over Levels of a Categorical Variable (8 points)
+
+The table below compares the average sale price across the account types in the Boulder housing data. Sale price is converted to a numeric variable so that it can be summarized.
+
+```{r}
+# Convert sale price to numeric and keep the variables needed for this analysis.
+boulder_tidy <- boulder %>%
+  mutate(
+    sale_price = as.numeric(str_remove_all(as.character(SALE_PRICE), "[$,]")),
+    bedrooms = as.numeric(BEDROOMS),
+    account_type = as.factor(ACCOUNT_TYPE)
+  ) %>%
+  select(sale_price, bedrooms, account_type) %>%
+  filter(!is.na(sale_price), sale_price > 0,
+         !is.na(bedrooms), !is.na(account_type))
+
+# Calculate the mean sale price for each account type.
+sale_price_by_type <- boulder_tidy %>%
+  group_by(account_type) %>%
+  summarize(
+    mean_sale_price = mean(sale_price),
+    number_of_properties = n(),
+    .groups = "drop"
+  )
+
+sale_price_by_type
+
+# Values used in the written interpretation below.
+type_names <- as.character(sale_price_by_type$account_type)
+type_means <- sale_price_by_type$mean_sale_price
+type_counts <- sale_price_by_type$number_of_properties
+higher_type_index <- which.max(type_means)
+lower_type_index <- which.min(type_means)
+mean_price_difference <- abs(type_means[higher_type_index] - type_means[lower_type_index])
+``` 
+
+In this analyzed sample, **`r type_names[higher_type_index]`** has the higher mean sale price. Its average is **`r scales::dollar(type_means[higher_type_index], accuracy = 1)`**, compared with **`r scales::dollar(type_means[lower_type_index], accuracy = 1)`** for **`r type_names[lower_type_index]`**. The difference between the two group averages is **`r scales::dollar(mean_price_difference, accuracy = 1)`**. The groups contain `r type_counts[higher_type_index]` and `r type_counts[lower_type_index]` properties, respectively. These are unadjusted averages: they describe the properties in this dataset and do not show that account type itself causes the price difference.
+
+## 2.2: Plot Distributions (8 points)
+
+### 2.2.1: Distribution of a Numeric Variable
+
+The histogram below shows the distribution of sale prices. Each bin represents a $100,000 interval.
+
+```{r}
+ggplot(boulder_tidy, aes(x = sale_price)) +
+  geom_histogram(binwidth = 100000, color = "white", fill = "steelblue") +
+  scale_x_continuous(labels = scales::label_dollar()) +
+  labs(
+    title = "Distribution of Boulder Residential Property Sale Prices",
+    x = "Sale price (US dollars)",
+    y = "Number of properties"
+  ) +
+  theme_minimal()
+```
+
+The sale-price distribution is **`r ifelse(mean(boulder_tidy$sale_price) > median(boulder_tidy$sale_price), "right-skewed", ifelse(mean(boulder_tidy$sale_price) < median(boulder_tidy$sale_price), "left-skewed", "approximately balanced by its mean and median"))`**: the mean is `r scales::dollar(mean(boulder_tidy$sale_price), accuracy = 1)` and the median is `r scales::dollar(median(boulder_tidy$sale_price), accuracy = 1)`. The 90th percentile is `r scales::dollar(as.numeric(quantile(boulder_tidy$sale_price, 0.90)), accuracy = 1)`, while the maximum is `r scales::dollar(max(boulder_tidy$sale_price), accuracy = 1)`. `r ifelse(mean(boulder_tidy$sale_price) > median(boulder_tidy$sale_price), "The higher mean and the distance between the 90th percentile and maximum are consistent with a long upper tail, where a smaller number of expensive properties pull the mean upward.", "The mean and median do not show the usual mean-above-median pattern associated with right skew; the histogram provides the visual check on the distribution's shape.")`
+
+### 2.2.2: Relative Proportions of a Categorical Variable
+
+The bar chart below shows the proportion of observations in each account type.
+
+```{r}
+account_type_proportions <- boulder_tidy %>%
+  count(account_type) %>%
+  mutate(proportion = n / sum(n))
+
+# Identify the most common account type for the written interpretation.
+majority_type_index <- which.max(account_type_proportions$proportion)
+majority_type <- as.character(account_type_proportions$account_type[majority_type_index])
+majority_percentage <- 100 * account_type_proportions$proportion[majority_type_index]
+minority_type_index <- which.min(account_type_proportions$proportion)
+minority_type <- as.character(account_type_proportions$account_type[minority_type_index])
+minority_percentage <- 100 * account_type_proportions$proportion[minority_type_index]
+
+account_type_proportions
+
+ggplot(account_type_proportions,
+       aes(x = account_type, y = proportion)) +
+  geom_col(fill = "steelblue") +
+  scale_y_continuous(labels = scales::label_percent()) +
+  labs(
+    title = "Proportion of Properties by Account Type",
+    x = "Account type",
+    y = "Proportion of properties"
+  ) +
+  theme_minimal()
+```
+
+**`r majority_type`** is the majority account type, representing **`r round(majority_percentage, 1)`%** of the analyzed properties. **`r minority_type`** represents the remaining **`r round(minority_percentage, 1)`%**. This imbalance matters when interpreting the group averages in Task 2.1 because the two averages are based on different numbers of observations.
+
+# Task 3: Exploring Relationships
+
+## 3.1: Visualize Relationships (12 points)
+
+### Primary Question
+
+**Task:** Graphing Task G1 (logarithmic axis) and G3 (at least two geom layers). The scatterplot uses a logarithmic sale-price axis because sale prices can span a wide range. The smooth line helps show the overall pattern between bedrooms and sale price.
+
+```{r}
+# Each point represents one property; the smooth curve summarizes the trend.
+ggplot(boulder_tidy, aes(x = bedrooms, y = sale_price)) +
+  geom_point(alpha = 0.35, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE, color = "darkorange") +
+  scale_y_log10(labels = scales::label_dollar()) +
+  labs(
+    title = "Relationship Between Number of Bedrooms and Sale Price",
+    x = "Number of bedrooms",
+    y = "Sale price (US dollars, log-scaled)"
+  ) +
+  theme_minimal()
+```
+
+**Discussion:** The fitted trend is `r ifelse(coef(lm(log10(sale_price) ~ bedrooms, data = boulder_tidy))["bedrooms"] > 0, "upward", ifelse(coef(lm(log10(sale_price) ~ bedrooms, data = boulder_tidy))["bedrooms"] < 0, "downward", "approximately flat"))`: properties with more bedrooms tend to have `r ifelse(coef(lm(log10(sale_price) ~ bedrooms, data = boulder_tidy))["bedrooms"] > 0, "higher", ifelse(coef(lm(log10(sale_price) ~ bedrooms, data = boulder_tidy))["bedrooms"] < 0, "lower", "similar"))` sale prices on average. The fitted slope is `r round(coef(lm(log10(sale_price) ~ bedrooms, data = boulder_tidy))["bedrooms"], 4)` log10 price units per additional bedroom. On the model's multiplicative scale, this corresponds to an estimated `r round((10^coef(lm(log10(sale_price) ~ bedrooms, data = boulder_tidy))["bedrooms"] - 1) * 100, 1)`% higher sale price per additional bedroom on average. The points are spread around the line, so bedroom count is not the only characteristic associated with sale price. The dataset includes `r sum(boulder_tidy$bedrooms == 0)` properties with 0 bedrooms and `r sum(boulder_tidy$bedrooms == 16)` property with 16 bedrooms. The sale-price range is `r scales::dollar(min(boulder_tidy$sale_price[boulder_tidy$bedrooms == 0]), accuracy = 1)` to `r scales::dollar(max(boulder_tidy$sale_price[boulder_tidy$bedrooms == 0]), accuracy = 1)` for the 0-bedroom properties; the single 16-bedroom property sold for `r scales::dollar(min(boulder_tidy$sale_price[boulder_tidy$bedrooms == 16]), accuracy = 1)`. The 16-bedroom result represents only one observation and should not be treated as a typical property. This is an association, not proof that adding a bedroom causes a higher sale price. A useful next step would be to examine square footage, since property size may help explain why sale prices differ among homes with the same bedroom count.
+
+### Secondary Question
+
+**Task:** Graphing Task G6 (facets). The data are separated into panels by account type so that the bedroom-sale-price pattern can be compared between residential properties and residential condominiums.
+
+```{r}
+# Fit the interaction model once and reuse it for the facet slopes and Tasks 3.2-3.3.
+boulder_model <- lm(log10(sale_price) ~ bedrooms * account_type, data = boulder_tidy)
+facet_coefficients <- coef(boulder_model)
+facet_interaction_term <- grep("bedrooms:account_type", names(facet_coefficients), value = TRUE)[1]
+reference_account <- levels(boulder_tidy$account_type)[1]
+comparison_account <- levels(boulder_tidy$account_type)[2]
+reference_bedroom_slope <- unname(facet_coefficients["bedrooms"])
+comparison_bedroom_slope <- unname(facet_coefficients["bedrooms"] + facet_coefficients[facet_interaction_term])
+
+# Plot the fitted trends in separate panels.
+ggplot(boulder_tidy, aes(x = bedrooms, y = sale_price)) +
+  geom_point(alpha = 0.35, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE, color = "darkorange") +
+  scale_y_log10(labels = scales::label_dollar()) +
+  facet_wrap(~ account_type) +
+  labs(
+    title = "Bedrooms and Sale Price by Account Type",
+    x = "Number of bedrooms",
+    y = "Sale price (US dollars, log-scaled)"
+  ) +
+  theme_minimal()
+```
+
+**Discussion:** The panels show the bedroom-sale-price pattern separately for each account type. The fitted line for **`r reference_account`** has a slope of **`r round(reference_bedroom_slope, 4)`** log10 price units per bedroom, while the fitted line for **`r comparison_account`** has a slope of **`r round(comparison_bedroom_slope, 4)`**. These slopes are nearly the same. Although the condo slope is slightly higher numerically, the difference is small, and the interaction test in Task 3.3 (p = 0.738) provides no evidence that the bedroom-sale-price relationship differs between residential properties and residential condominiums. The condo group is also smaller (496 properties compared with 2,556 residential properties), so its fitted trend is based on fewer observations.
+
+## 3.2: Fit a Model (3 points)
+
+A linear regression model is used to examine sale price in relation to bedroom count and account type. Sale price is log-transformed using base 10 to reduce the influence of the wide range of sale prices. The interaction term tests whether the relationship between bedrooms and log sale price differs by account type.
+
+```{r}
+# Print the model already fitted for the faceted comparison above.
+summary(boulder_model)
+```
+
+## 3.3: Investigate Your Model (3 points)
+
+The interaction coefficient measures how much the bedroom slope for the second account type differs from the reference account type. Because the response is `log10(sale_price)`, the coefficient is in log10 price units per additional bedroom, not dollars.
+
+```{r}
+# Request six decimal places so the interaction estimate retains useful precision.
+model_regression_table <- moderndive::get_regression_table(boulder_model, digits = 6)
+model_regression_table
+
+# Identify the interaction row and use moderndive's estimate and p_value columns.
+interaction_row <- model_regression_table %>%
+  filter(str_detect(term, "bedrooms:account_type|account_type.*:bedrooms"))
+interaction_estimate <- interaction_row$estimate[[1]]
+interaction_p_value <- interaction_row$p_value[[1]]
+```
+
+Using the **estimate** and **p_value** columns from the `moderndive` regression table, the interaction estimate is **`r round(interaction_estimate, 3)`** and its p-value is **`r round(interaction_p_value, 3)`**. This estimate is the change in the bedroom slope for **`r comparison_account`** relative to **`r reference_account`**, measured in log10 sale-price units per bedroom. Exponentiating the estimate gives **`r round(10^interaction_estimate, 4)`**. In other words, the per-bedroom price multiplier for `r comparison_account` is about **`r round((10^interaction_estimate - 1) * 100, 2)`%** `r ifelse(interaction_estimate >= 0, "larger", "smaller")` than the multiplier for `r reference_account`. `r ifelse(interaction_p_value < 0.05, "Because this p-value is below 0.05, the model provides evidence that the bedroom-sale-price slopes differ by account type.", "Because this p-value is at least 0.05, this model does not provide strong evidence that the bedroom-sale-price slopes differ by account type.")` This is a comparison of fitted associations, not a causal effect.
+
+# Task 4: Reading and Writing Data
+
+The code below creates the `output` folder if it does not already exist.
+
+```{r}
+dir.create(here::here("output"), showWarnings = FALSE, recursive = TRUE)
+```
+
+## 4.1: Output Using `here()` (3 points)
+
+I save the Task 2.1 summary table as a CSV file in the project's `output` folder. The file is recreated whenever this document is rendered.
+
+```{r}
+readr::write_csv(
+  sale_price_by_type,
+  here::here("output", "mean_sale_price_by_account_type.csv")
+)
+```
+
+## 4.2: Input Using `here()` (3 points)
+
+I save the fitted model as an RDS file and then read it back into R. This preserves the fitted model object for later use.
+
+```{r}
+saveRDS(
+  boulder_model,
+  here::here("output", "boulder_sale_price_model.rds")
+)
+
+boulder_model_loaded <- readRDS(
+  here::here("output", "boulder_sale_price_model.rds")
+)
+
+# Print the model that was loaded from the RDS file.
+summary(boulder_model_loaded)
+```
+
+# Task 5: Tidy Your Submission Overall
+
+## 5.1: Coherence (2 points)
+
+The analysis consistently uses the Boulder housing dataset and the two research questions stated in Task 1. The summaries, visualizations, and regression model examine sale price, bedroom count, and account type.
+
+## 5.2: Error-free Code (2 points)
+
+The code loads and cleans the data before producing the summaries, visualizations, and regression model. The analysis uses the project-relative data path `dat/boulder-2020-residential_sales.csv`.
+
+## 5.3: README (6 points)
+
+The repository includes a top-level `README.md` describing the project, its files, required packages, and how to reproduce the analysis.
+
+## 5.4: Generative AI Disclosure (3 points)
+
+# AI Analysis
+
+Generative AI (ChatGPT and Claude) was used to assist with this assignment in the following ways:
+
+1. **ChatGPT** was used to review and revise existing work, clarify assignment requirements, improve written explanations of the results, and identify potential errors or bugs in the analysis.
+2. **Claude** was used only to troubleshoot technical issues, including errors when rendering the Quarto document and bugs affecting the tables.
+
+I reviewed the work, checked the results against the dataset, and take responsibility for the final assignment.
+
+The report uses inline R calculations so that the group averages,
+distribution summaries, and plotted slope comparisons are calculated from the course dataset when the QMD is rendered. I reviewed the data-based calculations and take responsibility for reviewing the rendered report and the final submission.
